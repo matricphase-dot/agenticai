@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
-import { authMiddleware } from '../middleware/auth.middleware';
+import { authMiddleware, optionalAuth } from '../middleware/auth.middleware';
 import { GovernanceService } from '../services/governance.service';
 import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
@@ -30,18 +30,10 @@ router.get('/proposals', async (req: Request, res: Response) => {
 // Public: get proposal detail
 router.get(
   '/proposals/:id',
+  optionalAuth,
   async (req: Request, res: Response) => {
     try {
-      // Try to get auth (optional)
-      let userId: string | undefined;
-      const token = req.cookies?.jwt_token;
-      if (token) {
-        try {
-          const { AuthService } = await import('../services/auth.service');
-          const payload = AuthService.verifyToken(token);
-          userId = payload.userId;
-        } catch {}
-      }
+      const userId = req.user?.id;
 
       const detail = await GovernanceService.getProposalDetail(
         req.params.id,
@@ -178,27 +170,24 @@ router.post(
 );
 
 // Protected: revoke delegation
-router.delete(
-  '/delegate',
-  authMiddleware,
-  async (req: Request, res: Response) => {
-    try {
-      const result = await GovernanceService.revokeDelegate(
-        req.user!.id
-      );
-      return res.json({ 
-        success: true, 
-        data: result,
-        message: 'Delegation revoked',
-      });
-    } catch (error) {
-      return res.status(500).json({ 
-        success: false, 
-        message: 'Failed to revoke delegation' 
-      });
-    }
+const handleRevokeDelegate = async (req: Request, res: Response) => {
+  try {
+    const result = await GovernanceService.revokeDelegate(req.user!.id);
+    return res.json({
+      success: true,
+      data: result,
+      message: 'Delegation revoked',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to revoke delegation',
+    });
   }
-);
+};
+
+router.delete('/delegate', authMiddleware, handleRevokeDelegate);
+router.post('/delegate/revoke', authMiddleware, handleRevokeDelegate);
 
 // Protected: get my voting power
 router.get(

@@ -1,10 +1,14 @@
 import { prisma } from "../lib/prisma";
-import { TeamRole } from "@prisma/client";
 import crypto from "crypto";
 
 export class TeamService {
   static async createTeam(ownerId: string, name: string, description?: string) {
-    const slug = name.toLowerCase().replace(/ /g, '-');
+    const baseSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'team';
+    let slug = baseSlug;
+    let counter = 1;
+    while (await prisma.team.findUnique({ where: { slug } })) {
+      slug = `${baseSlug}-${counter++}`;
+    }
     return prisma.team.create({
       data: {
         name,
@@ -14,7 +18,7 @@ export class TeamService {
         members: {
           create: {
             userId: ownerId,
-            role: TeamRole.OWNER
+            role: 'OWNER'
           }
         }
       }
@@ -32,9 +36,11 @@ export class TeamService {
     });
   }
 
-  static async inviteMember(teamId: string, inviterId: string, email: string, role: TeamRole = TeamRole.MEMBER) {
+  static async inviteMember(teamId: string, inviterId: string, email: string, role: string = 'MEMBER') {
     const team = await prisma.team.findUnique({ where: { id: teamId } });
-    if (!team || team.ownerId !== inviterId) throw new Error("Unauthorized");
+    if (!team || team.ownerId !== inviterId) {
+      throw Object.assign(new Error("Unauthorized"), { status: team ? 403 : 404 });
+    }
 
     const token = crypto.randomUUID();
     const expiresAt = new Date();
@@ -60,13 +66,17 @@ export class TeamService {
         agents: true
       }
     });
-    if (!team || !team.members.find(m => m.userId === userId)) throw new Error("Not found");
+    if (!team || !team.members.find(m => m.userId === userId)) {
+      throw Object.assign(new Error("Not found"), { status: 404 });
+    }
     return team;
   }
 
   static async updateTeam(teamId: string, userId: string, data: { name?: string, description?: string }) {
     const team = await prisma.team.findUnique({ where: { id: teamId } });
-    if (!team || team.ownerId !== userId) throw new Error("Unauthorized");
+    if (!team || team.ownerId !== userId) {
+      throw Object.assign(new Error("Unauthorized"), { status: team ? 403 : 404 });
+    }
     return prisma.team.update({
       where: { id: teamId },
       data
@@ -75,13 +85,17 @@ export class TeamService {
 
   static async deleteTeam(teamId: string, userId: string) {
     const team = await prisma.team.findUnique({ where: { id: teamId } });
-    if (!team || team.ownerId !== userId) throw new Error("Unauthorized");
+    if (!team || team.ownerId !== userId) {
+      throw Object.assign(new Error("Unauthorized"), { status: team ? 403 : 404 });
+    }
     return prisma.team.delete({ where: { id: teamId } });
   }
 
-  static async changeMemberRole(teamId: string, ownerId: string, memberId: string, role: TeamRole) {
+  static async changeMemberRole(teamId: string, ownerId: string, memberId: string, role: string) {
     const team = await prisma.team.findUnique({ where: { id: teamId } });
-    if (!team || team.ownerId !== ownerId) throw new Error("Unauthorized");
+    if (!team || team.ownerId !== ownerId) {
+      throw Object.assign(new Error("Unauthorized"), { status: team ? 403 : 404 });
+    }
     return prisma.teamMember.update({
       where: { teamId_userId: { teamId, userId: memberId } },
       data: { role }
@@ -90,7 +104,9 @@ export class TeamService {
 
   static async removeMember(teamId: string, ownerId: string, memberId: string) {
     const team = await prisma.team.findUnique({ where: { id: teamId } });
-    if (!team || team.ownerId !== ownerId) throw new Error("Unauthorized");
+    if (!team || team.ownerId !== ownerId) {
+      throw Object.assign(new Error("Unauthorized"), { status: team ? 403 : 404 });
+    }
     return prisma.teamMember.delete({
       where: { teamId_userId: { teamId, userId: memberId } }
     });
@@ -101,7 +117,9 @@ export class TeamService {
       where: { id: teamId },
       include: { members: true, agents: true }
     });
-    if (!team || !team.members.find(m => m.userId === userId)) throw new Error("Not found");
+    if (!team || !team.members.find(m => m.userId === userId)) {
+      throw Object.assign(new Error("Not found"), { status: 404 });
+    }
     return team.agents;
   }
 }

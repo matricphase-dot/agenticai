@@ -88,10 +88,11 @@ router.get('/', marketplaceRateLimit, async (req: Request, res: Response) => {
     }
 
     if (search && typeof search === 'string') {
+      const term = search.trim();
       where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { description: { contains: search, mode: 'insensitive' } },
-        { tags: { has: search.toLowerCase() } },
+        { name: { contains: term } },
+        { description: { contains: term } },
+        { tags: { contains: term.toLowerCase() } },
       ];
     }
 

@@ -71,6 +71,13 @@ export default function MarketplaceAgentPage() {
   if (!agent) return null;
 
   const analytics = agent.analytics || {};
+  const reviewList = Array.isArray(agent.reviews) ? agent.reviews : [];
+  const reviewCount = analytics.reviewCount || agent._count?.reviews || reviewList.length || 0;
+  const computedAvgRating = analytics.avgRating > 0
+    ? analytics.avgRating
+    : (reviewList.length > 0
+      ? reviewList.reduce((acc: number, r: any) => acc + (Number(r.rating) || 0), 0) / reviewList.length
+      : 0);
   const successRate = analytics.totalInvocations > 0
     ? ((analytics.successCount / analytics.totalInvocations) * 100).toFixed(1)
     : '0';
@@ -166,7 +173,7 @@ export default function MarketplaceAgentPage() {
                 { label: 'Invocations', value: (analytics.totalInvocations || 0).toLocaleString() },
                 { label: 'Success Rate', value: `${successRate}%` },
                 { label: 'Avg Latency', value: `${analytics.avgLatencyMs || 0}ms` },
-                { label: 'Rating', value: `${(analytics.avgRating || 0).toFixed(1)} ⭐` },
+                { label: 'Rating', value: `${computedAvgRating.toFixed(1)} ⭐` },
               ].map(s => (
                 <div key={s.label} className="bg-[#111111] border border-[#1E1E1E] rounded-xl p-4 text-center">
                   <p className="text-xl font-bold text-white">{s.value}</p>
@@ -193,7 +200,7 @@ export default function MarketplaceAgentPage() {
             <div className="bg-[#111111] border border-[#1E1E1E] rounded-xl p-5">
               <div className="flex justify-between items-center mb-4">
                 <h3 className="text-white font-medium">
-                  Reviews ({analytics.reviewCount || 0})
+                  Reviews ({reviewCount})
                 </h3>
                 <button onClick={() => setShowReviewForm(!showReviewForm)}
                   className="text-xs border border-zinc-700 text-zinc-300 px-3 py-1.5 rounded-lg hover:border-zinc-500 transition">

@@ -1,5 +1,6 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { webhooksApi } from '@/lib/api';
 
 const WEBHOOK_EVENTS = [
   'invocation.completed', 'reward.distributed', 'stake.placed',
@@ -7,20 +8,70 @@ const WEBHOOK_EVENTS = [
   'node.task.completed', 'agent.created',
 ];
 
-// Note: Webhooks CRUD uses /api/webhooks endpoint
-// Build using the same apiFetch pattern as other pages
-
 export default function WebhooksPage() {
-  const [webhooks] = useState<any[]>([]);
+  const [webhooks, setWebhooks] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [url, setUrl] = useState('');
   const [name, setName] = useState('');
   const [selectedEvents, setSelectedEvents] = useState<string[]>([]);
 
+  const fetchWebhooks = async () => {
+    try {
+      const res = await webhooksApi.list();
+      if (res.success) setWebhooks(res.data || []);
+    } catch {
+      setError('Failed to load webhooks');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchWebhooks();
+  }, []);
+
   const toggleEvent = (e: string) => {
     setSelectedEvents(prev =>
       prev.includes(e) ? prev.filter(x => x !== e) : [...prev, e]
     );
+  };
+
+  const handleCreate = async () => {
+    setError('');
+    if (!name.trim() || !url.trim()) {
+      setError('Name and endpoint URL are required');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await webhooksApi.create({
+        name: name.trim(),
+        url: url.trim(),
+        events: selectedEvents,
+      });
+      if (res.success) {
+        setName('');
+        setUrl('');
+        setSelectedEvents([]);
+        setShowForm(false);
+        await fetchWebhooks();
+      } else {
+        setError(res.message || 'Failed to create webhook');
+      }
+    } catch {
+      setError('Failed to create webhook');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!confirm('Delete this webhook?')) return;
+    await webhooksApi.delete(id);
+    await fetchWebhooks();
   };
 
   return (
@@ -38,6 +89,12 @@ export default function WebhooksPage() {
           + Add Webhook
         </button>
       </div>
+
+      {error && (
+        <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-red-400 text-sm">
+          {error}
+        </div>
+      )}
 
       {/* Add webhook form */}
       {showForm && (
@@ -68,7 +125,7 @@ export default function WebhooksPage() {
             </label>
             <div className="flex flex-wrap gap-2">
               {WEBHOOK_EVENTS.map(e => (
-                <button key={e} onClick={() => toggleEvent(e)}
+                <button key={e} type="button" onClick={() => toggleEvent(e)}
                   className={`px-3 py-1.5 rounded-lg text-xs 
                               font-medium transition ${
                     selectedEvents.includes(e)
@@ -82,13 +139,15 @@ export default function WebhooksPage() {
           </div>
           <div className="flex gap-3">
             <button
+              type="button"
+              onClick={handleCreate}
+              disabled={saving || !name.trim() || !url.trim()}
               className="bg-purple-600 text-white font-medium px-6 
                          py-2 rounded-lg hover:bg-purple-500 transition 
-                         text-sm opacity-50 cursor-not-allowed"
-              title="Wire to /api/webhooks POST endpoint">
-              Create Webhook
+                         text-sm disabled:opacity-50">
+              {saving ? 'Creating...' : 'Create Webhook'}
             </button>
-            <button onClick={() => setShowForm(false)}
+            <button type="button" onClick={() => setShowForm(false)}
               className="border border-zinc-700 text-zinc-300 px-6 py-2 
                          rounded-lg hover:border-zinc-500 transition text-sm">
               Cancel
@@ -113,8 +172,10 @@ export default function WebhooksPage() {
         </p>
       </div>
 
-      {/* Empty state */}
-      {webhooks.length === 0 && !showForm && (
+      {/* Webhook List */}
+      {loading ? (
+        <div className="bg-[#111111] border border-[#1E1E1E] rounded-xl h-32 animate-pulse" />
+      ) : webhooks.length === 0 && !showForm ? (
         <div className="text-center py-16 bg-[#111111] border 
                         border-[#1E1E1E] rounded-xl">
           <p className="text-4xl mb-4">🔗</p>
@@ -124,6 +185,43 @@ export default function WebhooksPage() {
           <p className="text-zinc-400 text-sm">
             Add a webhook to receive real-time event notifications
           </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {webhooks.map(wh => {
+            let parsedEvents: string[] = [];
+            try {
+              parsedEvents = typeof wh.events === 'string' ? JSON.parse(wh.events) : (wh.events || []);
+            } catch {}
+            return (
+              <div key={wh.id} className="bg-[#111111] border border-[#1E1E1E] rounded-xl p-5 flex items-start justify-between gap-4">
+                <div className="space-y-2 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-white font-semibold">{wh.name}</span>
+                    <span className={`text-xs px-2 py-0.5 rounded-full ${wh.isActive ? 'bg-green-500/20 text-green-400' : 'bg-zinc-800 text-zinc-400'}`}>
+                      {wh.isActive ? 'Active' : 'Paused'}
+                    </span>
+                  </div>
+                  <p className="text-zinc-400 text-xs font-mono truncate">{wh.url}</p>
+                  {parsedEvents.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {parsedEvents.map((ev: string) => (
+                        <span key={ev} className="text-[11px] bg-zinc-800 text-zinc-300 px-2 py-0.5 rounded">
+                          {ev}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <button
+                  onClick={() => handleDelete(wh.id)}
+                  className="text-xs text-red-400 hover:text-red-300 border border-red-500/30 px-3 py-1.5 rounded-lg shrink-0"
+                >
+                  Delete
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

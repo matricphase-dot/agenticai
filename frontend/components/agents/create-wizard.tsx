@@ -71,7 +71,7 @@ export function CreateAgentWizard() {
   const onSubmit = async () => {
     setIsLoading(true);
     try {
-      await api.post("/api/agents", {
+      await api.post("/agents", {
         ...formData,
         slug: generateSlug(formData.name),
         inputSchema: JSON.parse(formData.inputSchema),

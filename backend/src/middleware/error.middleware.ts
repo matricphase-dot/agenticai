@@ -39,7 +39,7 @@ export const errorHandler = (err: any, req: Request, res: Response, next: NextFu
   }
 
   // Default error
-  const status = err.statusCode || 500;
+  const status = err.statusCode || err.status || 500;
   const message = status === 500 ? "Internal server error" : err.message;
 
   res.status(status).json({

@@ -9,9 +9,18 @@ import { History, Shield, Clock, ExternalLink, Filter, User, Terminal } from "lu
 
 export default function AuditTrailPage() {
   const [logs, setLogs] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.get<{ auditLogs?: any[] }>("/api/audit").then(res => setLogs(res.success && res.data?.auditLogs ? res.data.auditLogs : (res.success && Array.isArray(res.data) ? res.data : []))).catch(console.error);
+    api
+      .get<{ logs?: any[]; auditLogs?: any[] }>("/audit")
+      .then((res) => {
+        if (!res?.success) return;
+        const list = res.data?.logs ?? res.data?.auditLogs ?? (Array.isArray(res.data) ? res.data : []);
+        setLogs(list);
+      })
+      .catch(console.error)
+      .finally(() => setLoading(false));
   }, []);
 
   return (
@@ -39,7 +48,7 @@ export default function AuditTrailPage() {
          </CardHeader>
          <CardContent>
             <div className="border border-border rounded-2xl overflow-hidden divide-y divide-border">
-               {logs.length === 0 ? (
+               {loading ? (
                  [1, 2, 3, 4, 5].map(i => (
                     <div key={i} className="p-6 flex items-center justify-between animate-pulse">
                        <div className="flex items-center gap-4">
@@ -52,12 +61,16 @@ export default function AuditTrailPage() {
                        <div className="w-16 h-8 bg-muted rounded" />
                     </div>
                  ))
+               ) : logs.length === 0 ? (
+                 <div className="p-10 text-center text-sm text-muted-foreground">
+                    No audit logs recorded yet.
+                 </div>
                ) : (
                  logs.map((log, i) => (
-                   <div key={i} className="p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-muted/30 transition-all group">
+                   <div key={log.id || i} className="p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-muted/30 transition-all group">
                       <div className="flex items-center gap-4">
                          <div className="w-12 h-12 rounded-xl bg-muted border border-border flex items-center justify-center text-muted-foreground group-hover:bg-primary group-hover:text-white transition-colors">
-                            {log.action.includes("POST") ? <Terminal className="w-5 h-5" /> : <History className="w-5 h-5" />}
+                            {log.action?.includes("POST") ? <Terminal className="w-5 h-5" /> : <History className="w-5 h-5" />}
                          </div>
                          <div>
                             <p className="text-sm font-black group-hover:text-primary transition-colors">{log.action}</p>

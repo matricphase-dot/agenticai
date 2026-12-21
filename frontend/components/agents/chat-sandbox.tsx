@@ -39,7 +39,7 @@ export function ChatSandbox({ agentId }: { agentId: string }) {
     setIsLoading(true);
 
     try {
-      const response = await api.post<any>(`/api/agents/${agentId}/chat`, {
+      const response = await api.post<any>(`/agents/${agentId}/chat`, {
         message: input,
       });
       

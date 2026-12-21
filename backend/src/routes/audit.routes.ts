@@ -1,7 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { authMiddleware, adminOnly } from '../middleware/auth.middleware';
 import { prisma } from '../lib/prisma';
-import { AgentStatus } from '@prisma/client';
 
 const router = Router();
 router.use(authMiddleware);

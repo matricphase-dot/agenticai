@@ -269,24 +269,30 @@ export const StakingService = {
     // Find all agents that earned revenue in the last 24 hours
     const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-    const agentEarnings = await prisma.transaction.groupBy({
-      by: ['metadata'],
+    const earningTxs = await prisma.transaction.findMany({
       where: {
         type: 'AGENT_EARNING',
         createdAt: { gte: yesterday },
       },
-      _sum: { amount: true },
+      select: {
+        amount: true,
+        metadata: true,
+      },
     });
 
-    // Extract agentId from metadata
+    // Aggregate earnings per agentId in memory (safe on both SQLite & Postgres)
+    const totalsByAgent = new Map<string, number>();
+    for (const tx of earningTxs) {
+      const meta = tx.metadata as any;
+      const agentId = meta && typeof meta === 'object' ? meta.agentId : undefined;
+      if (!agentId) continue;
+      totalsByAgent.set(agentId, (totalsByAgent.get(agentId) || 0) + Number(tx.amount || 0));
+    }
+
     type AgentEarning = { agentId: string; totalEarnings: number };
-    const earningsByAgent: AgentEarning[] = agentEarnings
-      .filter(e => e.metadata && typeof e.metadata === 'object')
-      .map(e => ({
-        agentId: (e.metadata as any).agentId as string,
-        totalEarnings: Number(e._sum.amount || 0),
-      }))
-      .filter(e => e.agentId && e.totalEarnings > 0);
+    const earningsByAgent: AgentEarning[] = Array.from(totalsByAgent.entries())
+      .map(([agentId, totalEarnings]) => ({ agentId, totalEarnings }))
+      .filter(e => e.totalEarnings > 0);
 
     let totalDistributed = 0;
     let agentsProcessed = 0;

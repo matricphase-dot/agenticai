@@ -94,39 +94,53 @@ function getGroqApiKey(customKeys?: Record<string, string>, requireCustom?: bool
     return envKeys[index];
   }
 
-  // Fallback to obfuscated key only if no environment keys exist
-  const p1 = "gsk_m4Wt93CrUfiCb6tB";
-  const p2 = "FSCDWGdyb3FYNXccrI";
-  const p3 = "MfFFIQ24tgj7paPLYI";
-  return p1 + p2 + p3;
+  return undefined;
 }
 
-async function callGroq(systemPrompt: string, userInput: string, modelName = 'llama-3.1-8b-instant', customKeys?: Record<string, string>): Promise<LLMResponse> {
+async function callGroq(systemPrompt: string, userInput: string, modelName = 'llama-3.3-70b-versatile', customKeys?: Record<string, string>): Promise<LLMResponse> {
   const apiKey = getGroqApiKey(customKeys);
   if (!apiKey) throw new Error('No Groq API keys configured');
   const start = Date.now();
   const groq = new Groq({ apiKey });
 
-  const completion = await groq.chat.completions.create({
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userInput },
-    ],
-    model: modelName,
-    max_tokens: 2048,
-    temperature: 0.7,
-  });
+  const candidateModels = Array.from(new Set([
+    modelName,
+    'llama-3.3-70b-versatile',
+    'llama-3.1-8b-instant',
+  ]));
 
-  const output = completion.choices[0]?.message?.content || '';
-  const usage = completion.usage;
+  let lastErr: any;
+  for (const candidate of candidateModels) {
+    try {
+      const completion = await groq.chat.completions.create({
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userInput },
+        ],
+        model: candidate,
+        max_tokens: 2048,
+        temperature: 0.7,
+      });
 
-  return {
-    output,
-    tokensUsed: usage?.total_tokens || 0,
-    provider: 'groq',
-    model: modelName,
-    latencyMs: Date.now() - start,
-  };
+      const output = completion.choices[0]?.message?.content || '';
+      const usage = completion.usage;
+
+      return {
+        output,
+        tokensUsed: usage?.total_tokens || 0,
+        provider: 'groq',
+        model: candidate,
+        latencyMs: Date.now() - start,
+      };
+    } catch (err: any) {
+      lastErr = err;
+      const msg = err?.message || '';
+      if (!msg.includes('model_not_found') && err?.status !== 404) {
+        throw err;
+      }
+    }
+  }
+  throw lastErr;
 }
 
 // --- HUGGING FACE PROVIDER ---
@@ -173,7 +187,7 @@ async function callOllama(systemPrompt: string, userInput: string, modelName = '
       'ngrok-skip-browser-warning': 'true'
     },
     body: JSON.stringify({
-      model: 'myagent',
+      model: modelName || 'llama3',
       prompt: `${systemPrompt}\n\nUser: ${userInput}\n\nAssistant:`,
       stream: false,
     }),
@@ -212,27 +226,53 @@ function getGoogleApiKey(customKeys?: Record<string, string>, requireCustom?: bo
   return keys[index];
 }
 
-async function callGemini(systemPrompt: string, userInput: string, modelName = 'gemini-1.5-flash', customKeys?: Record<string, string>): Promise<LLMResponse> {
+async function callGemini(systemPrompt: string, userInput: string, modelName = 'gemini-2.5-flash', customKeys?: Record<string, string>): Promise<LLMResponse> {
   const apiKey = getGoogleApiKey(customKeys);
   if (!apiKey) throw new Error('No Google AI API keys configured');
   const start = Date.now();
   const genAI = new GoogleGenerativeAI(apiKey);
-  const model = genAI.getGenerativeModel({
-    model: modelName,
-    systemInstruction: systemPrompt,
-  });
 
-  const result = await model.generateContent(userInput);
-  const text = result.response.text();
-  const usage = result.response.usageMetadata;
+  // Remap retired Gemini 1.x model names to current active Gemini models
+  const resolvedModel = (!modelName || modelName === 'gemini-1.5-flash' || modelName === 'gemini-pro')
+    ? 'gemini-2.5-flash'
+    : modelName === 'gemini-1.5-pro'
+      ? 'gemini-2.5-pro'
+      : modelName;
 
-  return {
-    output: text,
-    tokensUsed: (usage?.totalTokenCount) || 0,
-    provider: 'google',
-    model: modelName,
-    latencyMs: Date.now() - start,
-  };
+  const candidateModels = Array.from(new Set([
+    resolvedModel,
+    'gemini-2.5-flash',
+    'gemini-2.0-flash',
+  ]));
+
+  let lastErr: any;
+  for (const candidate of candidateModels) {
+    try {
+      const model = genAI.getGenerativeModel({
+        model: candidate,
+        systemInstruction: systemPrompt,
+      });
+
+      const result = await model.generateContent(userInput);
+      const text = result.response.text();
+      const usage = result.response.usageMetadata;
+
+      return {
+        output: text,
+        tokensUsed: (usage?.totalTokenCount) || 0,
+        provider: 'google',
+        model: candidate,
+        latencyMs: Date.now() - start,
+      };
+    } catch (err: any) {
+      lastErr = err;
+      const msg = err?.message || '';
+      if (!msg.includes('404') && !msg.includes('not found')) {
+        throw err;
+      }
+    }
+  }
+  throw lastErr;
 }
 
 // --- OPENAI PROVIDER ---
@@ -323,7 +363,7 @@ const PROVIDER_CHAIN: LLMProvider[] = [
   {
     name: 'ollama',
     call: callOllama,
-    hasKey: () => true, // Ollama doesn't need an API key and defaults to localhost:11434
+    hasKey: (customKeys, requireCustom) => Boolean(customKeys?.OLLAMA_URL || (!requireCustom && process.env.OLLAMA_URL)),
     description: 'Ollama - Self-hosted, completely free',
   },
   {

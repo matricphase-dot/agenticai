@@ -32,7 +32,7 @@ export default function DashboardLayout({
         if (data && data.success) {
           auth.setSession(token, data.data);
           setAuthorized(true);
-        } else if (data && data.code === 'UNAUTHORIZED') {
+        } else if (data && ['UNAUTHORIZED', 'NO_TOKEN', 'INVALID_TOKEN'].includes(data.code)) {
           auth.clearSession();
           router.replace('/auth/login');
         } else {

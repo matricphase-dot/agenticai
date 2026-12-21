@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import multer from 'multer';
 import * as path from 'path';
 import * as fs from 'fs';
+import * as os from 'os';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { RAGService } from '../services/rag.service';
 import { prisma } from '../lib/prisma';
@@ -9,9 +10,14 @@ import { logger } from '../lib/logger';
 
 const router = Router();
 
+const uploadDir = path.join(os.tmpdir(), 'agenticai-uploads');
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
+
 // Configure multer for file uploads
 const upload = multer({
-  dest: '/tmp/uploads/',
+  dest: uploadDir,
   limits: {
     fileSize: 10 * 1024 * 1024, // 10MB max
   },
@@ -179,6 +185,12 @@ router.post(
       const { query } = req.body;
       if (!query) {
         return res.status(400).json({ success: false, message: 'Query required' });
+      }
+      const kb = await prisma.knowledgeBase.findFirst({
+        where: { id: req.params.id, userId: (req as any).user!.id },
+      });
+      if (!kb) {
+        return res.status(404).json({ success: false, message: 'Knowledge base not found' });
       }
       
       const results = await RAGService.search(req.params.id, query);

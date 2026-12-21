@@ -1,12 +1,14 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { agentsApi, keysApi, invokeApi } from '@/lib/api';
+import { useEffect, useState, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { agentsApi, marketplaceApi, invokeApi } from '@/lib/api';
 import { API_URL } from '@/lib/config';
 
-export default function InvokePage() {
+function InvokePlaygroundContent() {
+  const searchParams = useSearchParams();
+  const initialAgentId = searchParams.get('agentId') || '';
   const [agents, setAgents] = useState<any[]>([]);
-  const [keys, setKeys] = useState<any[]>([]);
-  const [selectedAgent, setSelectedAgent] = useState('');
+  const [selectedAgent, setSelectedAgent] = useState(initialAgentId);
   const [selectedKey, setSelectedKey] = useState('');
   const [inputJson, setInputJson] = useState('{\n  "message": "Hello!"\n}');
   const [response, setResponse] = useState<any>(null);
@@ -15,12 +17,25 @@ export default function InvokePage() {
   const [jsonError, setJsonError] = useState('');
 
   useEffect(() => {
-    agentsApi.list({ status: 'PUBLISHED' }).then(agentsRes => {
-      const agentList = Array.isArray(agentsRes.data) ? agentsRes.data : (agentsRes.data as any)?.agents || [];
+    Promise.all([
+      agentsApi.list({ status: 'PUBLISHED' }).catch(() => ({ success: false, data: [] })),
+      marketplaceApi.list({ limit: '50' }).catch(() => ({ success: false, data: { agents: [] } })),
+    ]).then(([ownRes, mktRes]) => {
+      const ownList = Array.isArray(ownRes.data) ? ownRes.data : (ownRes.data as any)?.agents || [];
+      const mktList = Array.isArray(mktRes.data) ? mktRes.data : (mktRes.data as any)?.agents || [];
+      const mergedMap = new Map<string, any>();
+      for (const a of [...ownList, ...mktList]) {
+        if (a?.id && !mergedMap.has(a.id)) mergedMap.set(a.id, a);
+      }
+      const agentList = Array.from(mergedMap.values());
       setAgents(agentList);
-      if (agentList.length > 0) setSelectedAgent(agentList[0].id);
+      if (initialAgentId && mergedMap.has(initialAgentId)) {
+        setSelectedAgent(initialAgentId);
+      } else if (agentList.length > 0 && !selectedAgent) {
+        setSelectedAgent(agentList[0].id);
+      }
     });
-  }, []);
+  }, [initialAgentId]);
 
   const validateJson = (val: string) => {
     try { JSON.parse(val); setJsonError(''); return true; }
@@ -138,7 +153,7 @@ export default function InvokePage() {
             }`}
           />
           <button onClick={handleInvoke}
-            disabled={loading || !!jsonError || !selectedAgent || !selectedKey}
+            disabled={loading || !!jsonError || !selectedAgent}
             className="w-full mt-3 bg-purple-600 text-white font-bold 
                        py-3 rounded-xl hover:bg-purple-500 transition 
                        disabled:opacity-50">
@@ -222,5 +237,13 @@ export default function InvokePage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function InvokePage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-zinc-400 text-sm">Loading playground...</div>}>
+      <InvokePlaygroundContent />
+    </Suspense>
   );
 }

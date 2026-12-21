@@ -22,10 +22,9 @@ const PROVIDERS = [
     label: 'Groq (Free — Fastest)',
     badge: 'FREE',
     models: [
+      'llama-3.3-70b-versatile',
       'llama-3.1-8b-instant',
-      'llama3-70b-8192',
-      'mixtral-8x7b-32768',
-      'gemma-7b-it',
+      'gemma2-9b-it',
     ],
   },
   {
@@ -56,9 +55,9 @@ const PROVIDERS = [
     label: 'Google Gemini',
     badge: 'FREE TIER',
     models: [
-      'gemini-1.5-flash',
-      'gemini-1.5-pro',
-      'gemini-pro',
+      'gemini-2.5-flash',
+      'gemini-2.5-pro',
+      'gemini-2.0-flash',
     ],
   },
   {
@@ -113,7 +112,7 @@ export default function CreateAgentPage() {
     category: 'CHATBOT',
     tags: '',
     modelProvider: 'groq',
-    modelName: 'llama-3.1-8b-instant',
+    modelName: 'llama-3.3-70b-versatile',
     customModel: '',
     systemPrompt: 'You are a helpful AI assistant.',
     gpuRequired: false,
@@ -129,9 +128,12 @@ export default function CreateAgentPage() {
   const selectedProvider = PROVIDERS.find(p => p.id === form.modelProvider);
 
   const canNext = () => {
-    if (step === 0) return form.name.length >= 3 && 
-                           form.description.length >= 20;
-    if (step === 1) return form.systemPrompt.length >= 10;
+    if (step === 0) return form.name.trim().length >= 3 && 
+                           form.description.trim().length >= 20;
+    if (step === 1) {
+      if (form.modelProvider === 'custom' && !form.customModel.trim()) return false;
+      return form.systemPrompt.trim().length >= 10;
+    }
     return true;
   };
 
@@ -142,17 +144,18 @@ export default function CreateAgentPage() {
     try {
       const slug = form.name.toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
-        .replace(/(^-|-$)/g, '');
+        .replace(/(^-|-$)/g, '')
+        .slice(0, 50) || 'agent';
 
     const payload = {
-      name: form.name,
+      name: form.name.trim(),
       slug,
-      description: form.description,
+      description: form.description.trim(),
       category: form.category,
       tags: form.tags.split(',').map(t => t.trim()).filter(Boolean),
       modelProvider: form.modelProvider,
       modelName: form.modelProvider === 'custom' 
-        ? form.customModel 
+        ? form.customModel.trim()
         : form.modelName,
       systemPrompt: form.systemPrompt,
       gpuRequired: form.gpuRequired,
@@ -175,7 +178,12 @@ export default function CreateAgentPage() {
         }
         router.push('/dashboard/agents');
       } else {
-        const errorMsg = (res as any).error || (res as any).message || 'Failed to create agent';
+        const details = Array.isArray((res as any).details)
+          ? (res as any).details
+              .map((d: any) => `${Array.isArray(d.path) ? d.path.slice(1).join('.') : 'field'}: ${d.message}`)
+              .join('; ')
+          : '';
+        const errorMsg = details || (res as any).error || (res as any).message || 'Failed to create agent';
         setError(typeof errorMsg === 'string' ? errorMsg : JSON.stringify(errorMsg));
       }
     } catch (err: any) {

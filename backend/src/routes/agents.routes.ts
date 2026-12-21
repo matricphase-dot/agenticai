@@ -8,7 +8,6 @@ import { auditMiddleware } from "../middleware/audit.middleware";
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { LLMService } from '../services/llm.service';
-import { AgentStatus } from "@prisma/client";
 import logger from '../lib/logger';
 import { sanitizeAgent } from "../lib/sanitize";
 
@@ -25,7 +24,13 @@ router.use(authMiddleware);
  */
 router.get("/", async (req, res, next) => {
   try {
-    const agents = await AgentService.listAgents({ userId: (req as any).user.id });
+    const { category, status, isPublic } = req.query;
+    const agents = await AgentService.listAgents({
+      userId: (req as any).user.id,
+      ...(category && typeof category === "string" && { category }),
+      ...(status && typeof status === "string" && { status }),
+      ...(isPublic !== undefined && { isPublic: isPublic === "true" }),
+    });
     res.json({ success: true, data: agents.map(a => sanitizeAgent(a, (req as any).user.id)) });
   } catch (err) {
     next(err);
@@ -39,7 +44,7 @@ router.get("/", async (req, res, next) => {
  *     tags: [Agents]
  *     summary: Create a new agent
  */
-router.post("/", auditMiddleware, validateMiddleware(createAgentSchema), async (req, res, next) => {
+router.post("/", validateMiddleware(createAgentSchema), auditMiddleware, async (req, res, next) => {
   try {
     const agent = await AgentService.createAgent((req as any).user.id, req.body);
     res.status(201).json({ success: true, data: sanitizeAgent(agent, (req as any).user.id) });
@@ -110,6 +115,13 @@ router.post('/:id/chat', authMiddleware, async (req, res) => {
       },
     });
   } catch (error: any) {
+    if (error?.name === 'ZodError') {
+      return res.status(422).json({
+        success: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Message is required',
+      });
+    }
     logger.error('Sandbox chat failed', { error });
     return res.status(500).json({ 
       success: false,
@@ -131,10 +143,11 @@ router.patch("/:id", auditMiddleware, async (req, res, next) => {
     const agent = await AgentService.updateAgent(req.params.id, (req as any).user.id, req.body);
     res.json({ success: true, data: sanitizeAgent(agent, (req as any).user.id) });
   } catch (err: any) {
-    if (err.message.includes("unauthorized")) {
+    const msg = String(err.message || "").toLowerCase();
+    if (msg.includes("unauthorized")) {
       return res.status(403).json({ success: false, message: err.message });
     }
-    if (err.message.includes("not found")) {
+    if (msg.includes("not found")) {
       return res.status(404).json({ success: false, message: err.message });
     }
     next(err);
@@ -153,10 +166,11 @@ router.put("/:id", auditMiddleware, async (req, res, next) => {
     const agent = await AgentService.updateAgent(req.params.id, (req as any).user.id, req.body);
     res.json({ success: true, data: sanitizeAgent(agent, (req as any).user.id) });
   } catch (err: any) {
-    if (err.message.includes("unauthorized")) {
+    const msg = String(err.message || "").toLowerCase();
+    if (msg.includes("unauthorized")) {
       return res.status(403).json({ success: false, message: err.message });
     }
-    if (err.message.includes("not found")) {
+    if (msg.includes("not found")) {
       return res.status(404).json({ success: false, message: err.message });
     }
     next(err);
@@ -179,7 +193,7 @@ router.post("/:id/publish", auditMiddleware, async (req, res, next) => {
 
     const updated = await prisma.agent.update({
       where: { id: req.params.id },
-      data: { status: AgentStatus.PUBLISHED, isPublic: true }
+      data: { status: 'PUBLISHED', isPublic: true }
     });
 
     res.json({ success: true, data: updated });

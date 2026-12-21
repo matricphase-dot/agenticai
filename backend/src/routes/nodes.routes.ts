@@ -15,14 +15,17 @@ router.get("/", authMiddleware, async (req: any, res, next) => {
   }
 });
 
-router.post("/register", authMiddleware, auditMiddleware, async (req: any, res, next) => {
+const handleRegister = async (req: any, res: any, next: any) => {
   try {
     const result = await NodeService.registerNode(req.user.id, req.body);
     res.status(201).json({ success: true, data: sanitizeNode(result) });
   } catch (err) {
     next(err);
   }
-});
+};
+
+router.post("/", authMiddleware, auditMiddleware, handleRegister);
+router.post("/register", authMiddleware, auditMiddleware, handleRegister);
 
 router.post("/heartbeat", async (req, res, next) => {
   try {

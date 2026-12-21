@@ -102,6 +102,8 @@ async function main() {
           failureCount: 49,
           avgLatencyMs: 1823,
           totalEarnings: 62.35,
+          avgRating: 4.8,
+          reviewCount: 0,
           stakerCount: 8,
           totalStaked: 4200.0
         }
@@ -269,6 +271,8 @@ async function main() {
               failureCount: Math.floor(data.invocations * 0.04),
               avgLatencyMs: Math.floor(Math.random() * 1500) + 500,
               totalEarnings: data.earnings,
+              avgRating: data.rating,
+              reviewCount: 2,
               stakerCount: data.stakers,
               totalStaked: data.staked,
             }

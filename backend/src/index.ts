@@ -101,8 +101,8 @@ app.use(globalRateLimit);
 app.use(compression());
 app.use(hpp());
 app.use(cookieParser());
-app.use(express.json({ limit: '10kb' }));
-app.use(express.urlencoded({ extended: true, limit: '10kb' }));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // 4. Initialize Socket.io
 initSocket(server);
@@ -131,6 +131,8 @@ import { ragRouter } from "./routes/rag.routes";
 import { schedulesRouter } from "./routes/schedules.routes";
 import { pipelinesRouter } from "./routes/pipelines.routes";
 import { reportsRouter } from "./routes/reports.routes";
+import teamsRouter from "./routes/teams.routes";
+import storageRouter from "./routes/storage.routes";
 import { SchedulerService } from './services/scheduler.service';
 
 app.use('/api/auth', authRouter);
@@ -156,22 +158,37 @@ app.use('/api', ragRouter);
 app.use('/api', schedulesRouter);
 app.use('/api', pipelinesRouter);
 app.use('/api/reports', reportsRouter);
+app.use('/api/teams', teamsRouter);
+app.use('/api/storage', storageRouter);
 
 // Documentation
 setupSwagger(app);
 
 
-// Health check
+// Root & Health check
+app.get("/", (_req, res) => {
+  res.json({
+    success: true,
+    service: "Agentic AI Platform Backend",
+    status: "ok",
+    health: "/health",
+    docs: "/api-docs",
+  });
+});
+
 app.get(["/health", "/api/health"], (req, res) => {
   res.json({ status: "ok", timestamp: new Date() });
 });
 
 app.get("/api/test-db", async (req, res) => {
   try {
-    const keys = await prisma.apiKey.findMany({ take: 1 });
-    res.json({ success: true, message: "ApiKey table exists!", keys });
+    const keys = await prisma.apiKey.findMany({
+      take: 1,
+      select: { id: true, name: true, keyPrefix: true, isActive: true, createdAt: true },
+    });
+    res.json({ success: true, message: "Database connection healthy", keys });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: "DB query failed", error: error.message, stack: error.stack });
+    res.status(500).json({ success: false, message: "DB query failed" });
   }
 });
 

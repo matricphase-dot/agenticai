@@ -30,23 +30,30 @@ export const NodeService = {
 
   // Register a new node
   registerNode: async (userId: string, data: any) => {
-    const { name, endpoint, cpuCores, ramGb, gpuType, supportedModels } = data;
+    const { name, endpoint, description, cpuCores, ramGb, storageGb, pricePerTask, gpuType, supportedModels } = data;
     
     // Generate a node API key
     const crypto = require('crypto');
     const rawKey = `node_${crypto.randomBytes(32).toString('hex')}`;
     const hash = crypto.createHash('sha256').update(rawKey).digest('hex');
 
+    const serializedModels = Array.isArray(supportedModels)
+      ? JSON.stringify(supportedModels)
+      : (typeof supportedModels === 'string' ? supportedModels : '[]');
+
     const node = await prisma.node.create({
       data: {
         userId,
         name,
         endpoint,
+        description: description || null,
         nodeApiKey: hash,
-        cpuCores,
-        ramGb,
-        gpuType,
-        supportedModels: supportedModels || [],
+        cpuCores: Number(cpuCores) || 1,
+        ramGb: Number(ramGb) || 4,
+        storageGb: Number(storageGb) || 100,
+        pricePerTask: Number(pricePerTask) || 0,
+        gpuType: gpuType || null,
+        supportedModels: serializedModels,
         status: 'OFFLINE',
       },
     });
@@ -130,28 +137,40 @@ export const NodeService = {
 
   getNode: async (nodeId: string, userId: string) => {
     const node = await prisma.node.findUnique({ where: { id: nodeId } });
-    if (!node || node.userId !== userId) throw new Error("Not found");
+    if (!node || node.userId !== userId) {
+      throw Object.assign(new Error("Not found"), { status: 404 });
+    }
     return node;
   },
 
   updateNode: async (nodeId: string, userId: string, data: any) => {
     const node = await prisma.node.findUnique({ where: { id: nodeId } });
-    if (!node || node.userId !== userId) throw new Error("Not found");
+    if (!node || node.userId !== userId) {
+      throw Object.assign(new Error("Not found"), { status: 404 });
+    }
+    const updateData: any = { ...data };
+    if (Array.isArray(updateData.supportedModels)) {
+      updateData.supportedModels = JSON.stringify(updateData.supportedModels);
+    }
     return prisma.node.update({
       where: { id: nodeId },
-      data
+      data: updateData
     });
   },
 
   deregisterNode: async (nodeId: string, userId: string) => {
     const node = await prisma.node.findUnique({ where: { id: nodeId } });
-    if (!node || node.userId !== userId) throw new Error("Not found");
+    if (!node || node.userId !== userId) {
+      throw Object.assign(new Error("Not found"), { status: 404 });
+    }
     return prisma.node.delete({ where: { id: nodeId } });
   },
 
   getNodeTasks: async (nodeId: string, userId: string) => {
     const node = await prisma.node.findUnique({ where: { id: nodeId } });
-    if (!node || node.userId !== userId) throw new Error("Not found");
+    if (!node || node.userId !== userId) {
+      throw Object.assign(new Error("Not found"), { status: 404 });
+    }
     return prisma.nodeTask.findMany({
       where: { nodeId },
       orderBy: { createdAt: 'desc' },

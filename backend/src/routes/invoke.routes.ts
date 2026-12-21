@@ -3,11 +3,25 @@ import { z } from 'zod';
 import { apiKeyMiddleware, authMiddleware } from '../middleware/auth.middleware';
 import { InvocationService } from '../services/invocation.service';
 import { logger } from '../lib/logger';
-import { RateLimiterRedis } from 'rate-limiter-flexible';
+import { RateLimiterMemory, RateLimiterRedis } from 'rate-limiter-flexible';
 import { redis } from '../lib/redis';
 import { prisma } from '../lib/prisma';
 
 const router = Router();
+
+// Memory fallback ensures invocations keep working if Redis is unavailable
+const invokeMemoryFallback = new RateLimiterMemory({
+  keyPrefix: 'rl:invoke:mem',
+  points: 10,
+  duration: 60,
+});
+
+const agentInvokeMemoryFallback = new RateLimiterMemory({
+  keyPrefix: 'rl:agent:mem',
+  points: 20,
+  duration: 60,
+  blockDuration: 10,
+});
 
 // Rate limit invocations: 10 per minute per API key/User
 const invokeLimiter = new RateLimiterRedis({
@@ -15,6 +29,7 @@ const invokeLimiter = new RateLimiterRedis({
   keyPrefix: 'rl:invoke',
   points: 10,
   duration: 60,
+  insuranceLimiter: invokeMemoryFallback,
 });
 
 const agentInvokeLimiter = new RateLimiterRedis({
@@ -23,6 +38,7 @@ const agentInvokeLimiter = new RateLimiterRedis({
   points: 20, // Default, but we'll override per consume
   duration: 60,
   blockDuration: 10, // smooth bursts
+  insuranceLimiter: agentInvokeMemoryFallback,
 });
 
 // POST /invoke/:agentId
@@ -40,11 +56,12 @@ router.post('/:agentId', async (req: Request, res: Response) => {
     return res.status(404).json({ success: false, message: 'Agent not found' });
   }
 
-  // Determine auth method
+  // Determine auth method (API key, cookie session, or Bearer JWT)
   const hasApiKey = !!req.headers['x-api-key'];
   const hasCookie = !!req.cookies?.jwt_token;
+  const hasBearer = !!req.headers.authorization?.startsWith('Bearer ');
 
-  if (!hasApiKey && !hasCookie) {
+  if (!hasApiKey && !hasCookie && !hasBearer) {
     return res.status(401).json({
       success: false,
       code: 'AUTH_REQUIRED',
@@ -61,10 +78,17 @@ router.post('/:agentId', async (req: Request, res: Response) => {
         const limitKey = req.user!.id;
         
         try {
-          await Promise.all([
-            invokeLimiter.consume(limitKey),
-            agentInvokeLimiter.consume(agentId, 1, { points: agent.maxInvocationsPerMinute }),
-          ]);
+          if (redis.status === 'ready') {
+            await Promise.all([
+              invokeLimiter.consume(limitKey),
+              agentInvokeLimiter.consume(agentId, 1, { points: agent.maxInvocationsPerMinute }),
+            ]);
+          } else {
+            await Promise.all([
+              invokeMemoryFallback.consume(limitKey),
+              agentInvokeMemoryFallback.consume(agentId, 1, { points: agent.maxInvocationsPerMinute }),
+            ]);
+          }
         } catch (rejRes: any) {
           const isAgentLimit = rejRes?.keyPrefix?.includes('rl:agent');
           

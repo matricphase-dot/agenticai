@@ -3,6 +3,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { useDropzone } from 'react-dropzone';
 import { apiRequest } from '@/lib/api';
+import { API_URL } from '@/lib/config';
 
 interface KnowledgeBase {
   id: string;
@@ -63,11 +64,9 @@ export default function KnowledgePage() {
     formData.append('file', file);
     
     const token = localStorage.getItem('agenticai_token');
-    const API = process.env.NEXT_PUBLIC_API_URL || 
-      'https://agenticai-backend-xao9.onrender.com';
     
     try {
-      const res = await fetch(`${API}/api/knowledge-bases/${selectedKb}/upload`, {
+      const res = await fetch(`${API_URL}/api/knowledge-bases/${selectedKb}/upload`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: formData,

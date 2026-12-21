@@ -1,5 +1,4 @@
 import { prisma } from "../lib/prisma";
-import { TransactionType } from "@prisma/client";
 
 export class BillingService {
   static async topUp(userId: string, amount: number, paymentMethod: string) {
@@ -14,7 +13,7 @@ export class BillingService {
       await tx.transaction.create({
         data: {
           userId,
-          type: TransactionType.TOPUP,
+          type: 'TOPUP',
           amount,
           description: `Topped up $${amount} via ${paymentMethod}`,
           metadata: { paymentMethod }
@@ -50,7 +49,7 @@ export class BillingService {
       await tx.transaction.create({
         data: {
           userId,
-          type: TransactionType.INVOCATION_CHARGE,
+          type: 'INVOCATION_CHARGE',
           amount: -amount,
           description: `Charged $${amount} for agent invocation`,
           metadata: { agentId }
