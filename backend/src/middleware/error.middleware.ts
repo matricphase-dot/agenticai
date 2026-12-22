@@ -23,6 +23,14 @@ export const errorHandler = (err: any, req: Request, res: Response, next: NextFu
     });
   }
 
+  if (err.code === 'P2003') {
+    return res.status(400).json({
+      success: false,
+      error: "Invalid reference (foreign key constraint failed)",
+      details: err.meta
+    });
+  }
+
   if (err.code === 'P2025') {
     return res.status(404).json({
       success: false,

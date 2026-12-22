@@ -44,11 +44,24 @@ export const authMiddleware = async (
     }
 
     const payload = AuthService.verifyToken(token);
-    
+    const user = await prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: { id: true, email: true, role: true },
+    });
+
+    if (!user) {
+      res.status(401).json({
+        success: false,
+        code: 'INVALID_TOKEN',
+        message: 'Session expired. Please log in again.'
+      });
+      return;
+    }
+
     req.user = {
-      id: payload.userId,
-      email: payload.email,
-      role: payload.role,
+      id: user.id,
+      email: user.email,
+      role: user.role ?? 'USER',
     };
 
     next();
