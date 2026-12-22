@@ -10,11 +10,57 @@ import { prisma } from '../lib/prisma';
 import { LLMService } from '../services/llm.service';
 import logger from '../lib/logger';
 import { sanitizeAgent } from "../lib/sanitize";
-
+import { createKaggleNotebook } from "../services/kaggle-export.service";
 const router = Router();
 
 router.use(authMiddleware);
 
+/**
+ * Export an owned agent as a standalone Kaggle notebook.
+ */
+router.get("/:id/export/kaggle", async (req, res, next) => {
+  try {
+    const agent = await prisma.agent.findUnique({
+      where: { id: req.params.id },
+    });
+
+    if (!agent || agent.userId !== (req as any).user.id) {
+      return res.status(404).json({
+        success: false,
+        message: "Agent not found",
+      });
+    }
+
+    const notebook = createKaggleNotebook({
+      name: agent.name,
+      description: agent.description,
+      modelProvider: agent.modelProvider,
+      modelName: agent.modelName,
+      systemPrompt: agent.systemPrompt,
+      currentVersion: agent.currentVersion,
+      ragEnabled: agent.ragEnabled,
+    });
+
+    const filename = `${agent.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "agent"}-kaggle.ipynb`;
+
+    res.setHeader(
+      "Content-Type",
+      "application/x-ipynb+json; charset=utf-8"
+    );
+
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${filename}"`
+    );
+
+    return res.status(200).send(JSON.stringify(notebook, null, 2));
+  } catch (err) {
+    next(err);
+  }
+});
 /**
  * @openapi
  * /api/agents:
