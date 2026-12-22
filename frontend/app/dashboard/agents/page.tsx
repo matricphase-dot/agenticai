@@ -1,10 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { agentsApi } from '@/lib/api';
+import { agentsApi, auth } from '@/lib/api';
+import { API_URL } from '@/lib/config';
 import type { Agent } from '@/types/api.types';
 
 export default function AgentsPage() {
+  const [exportingAgentId, setExportingAgentId] = useState<string | null>(null);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'grid' | 'list'>('list');
@@ -24,6 +26,56 @@ export default function AgentsPage() {
     await agentsApi.delete(id);
     setAgents(prev => prev.filter(a => a.id !== id));
   };
+  
+
+
+const handleKaggleExport = async (id: string) => {
+  try {
+    setExportingAgentId(id);
+
+    const token = auth.getToken();
+
+    const response = await fetch(
+      `${API_URL}/api/agents/${id}/export/kaggle`,
+      {
+        method: 'GET',
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      }
+    );
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      throw new Error(error?.message || 'Failed to export notebook');
+    }
+
+    const blob = await response.blob();
+    const contentDisposition = response.headers.get('Content-Disposition');
+
+    const filenameMatch = contentDisposition?.match(/filename="?([^"]+)"?/);
+    const filename = filenameMatch?.[1] || 'agent-kaggle.ipynb';
+
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    alert(
+      error instanceof Error
+        ? error.message
+        : 'Could not export Kaggle notebook'
+    );
+  } finally {
+    setExportingAgentId(null);
+  }
+};
 
   const handlePublish = async (id: string, current: string) => {
     if (current === 'PUBLISHED') return;
@@ -152,6 +204,15 @@ export default function AgentsPage() {
                              transition">
                    Test
                 </Link>
+                <button
+                   onClick={() => handleKaggleExport(agent.id)}
+                   disabled={exportingAgentId === agent.id}
+                   className="text-xs border border-purple-500/30 text-purple-400
+                              px-3 py-1.5 rounded-lg hover:bg-purple-500/10
+                              transition disabled:opacity-50"
+>                 
+                   {exportingAgentId === agent.id ? 'Exporting...' : 'Export Kaggle'}
+                </button>
                 <Link href={`/dashboard/agents/${agent.id}`}
                   className="text-xs border border-zinc-700 text-zinc-300 
                              px-3 py-1.5 rounded-lg hover:border-zinc-500 
@@ -180,35 +241,57 @@ export default function AgentsPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 
                         lg:grid-cols-3 gap-4">
-          {agents.map(agent => (
-            <Link key={agent.id} href={`/dashboard/agents/${agent.id}`}>
-              <div className="bg-[#111111] border border-[#1E1E1E] 
-                              rounded-xl p-5 hover:border-purple-500/20 
-                              transition cursor-pointer h-full">
-                <div className="flex justify-between items-start mb-3">
-                  <span className="text-3xl">
-                    {CATEGORY_ICONS[agent.category] || '🤖'}
-                  </span>
-                  <span className={`text-xs px-2 py-0.5 rounded-full ${
-                    STATUS_COLORS[agent.status]
-                  }`}>
-                    {agent.status}
-                  </span>
-                </div>
-                <h3 className="text-white font-semibold mb-1">
-                  {agent.name}
-                </h3>
-                <p className="text-zinc-400 text-sm line-clamp-2 mb-3">
-                  {agent.description}
-                </p>
-                <div className="flex items-center justify-between 
-                                text-zinc-500 text-xs">
-                  <span>{agent.modelName}</span>
-                  <span>v{agent.currentVersion}</span>
-                </div>
-              </div>
-            </Link>
-          ))}
+          
+{agents.map(agent => (
+  <div
+    key={agent.id}
+    className="bg-[#111111] border border-[#1E1E1E]
+               rounded-xl p-5 hover:border-purple-500/20 transition"
+  >
+    <Link href={`/dashboard/agents/${agent.id}`} className="block">
+      <div className="flex justify-between items-start mb-3">
+        <span className="text-3xl">
+          {CATEGORY_ICONS[agent.category] || '🤖'}
+        </span>
+        <span className={`text-xs px-2 py-0.5 rounded-full ${
+          STATUS_COLORS[agent.status]
+        }`}>
+          {agent.status}
+        </span>
+      </div>
+
+      <h3 className="text-white font-semibold mb-1">
+        {agent.name}
+      </h3>
+
+      <p className="text-zinc-400 text-sm line-clamp-2 mb-3">
+        {agent.description}
+      </p>
+
+      <div className="flex items-center justify-between
+                      text-zinc-500 text-xs">
+        <span>{agent.modelName}</span>
+        <span>v{agent.currentVersion}</span>
+      </div>
+    </Link>
+
+    <div className="mt-4 pt-3 border-t border-[#1E1E1E]">
+      <button
+        onClick={() => handleKaggleExport(agent.id)}
+        disabled={exportingAgentId === agent.id}
+        className="w-full text-xs border border-purple-500/30
+                   text-purple-400 px-3 py-2 rounded-lg
+                   hover:bg-purple-500/10 transition
+                   disabled:opacity-50"
+      >
+        {exportingAgentId === agent.id
+          ? 'Exporting...'
+          : 'Export to Kaggle Notebook'}
+      </button>
+    </div>
+  </div>
+))}
+
         </div>
       )}
     </div>
